@@ -1,7 +1,7 @@
 # Unit Converter API — ESOF401 Final Assignment
 
-**Author:** Omar Alchavaf
-**Course:** ESOF401 Software Deployment and Maintenance (2026–27)
+- **Author:** Omar Alchavaf
+- **Course:** ESOF401 Software Deployment and Maintenance (2026–27)
 
 A small FastAPI web service that converts length, mass and temperature units.
 It is packaged with **Docker**, built, tested and packaged by a **GitHub Actions** pipeline,
@@ -42,6 +42,36 @@ Every log line is a single JSON object written to standard output, for example:
 | `LOG_LEVEL` | `INFO` | Minimum log level |
 | `FAULT_RATE` | `0.0` | Share of `/convert` requests that fail on purpose (0.0–1.0). **Fault injection for demonstrations only; off by default.** |
 
+## Run with Docker Compose (recommended)
+
+Requirements: Docker Desktop (or Docker Engine with the Compose plugin).
+
+```bash
+git clone https://github.com/omaralchavaf/esof401-unit-converter.git
+cd esof401-unit-converter
+docker compose up -d --build
+```
+
+Check that it is running:
+
+```bash
+docker compose ps                 # STATUS should become "healthy"
+curl http://localhost:8000/health
+docker compose logs -f app        # follow the JSON logs (Ctrl+C to stop following)
+```
+
+Stop everything:
+
+```bash
+docker compose down
+```
+
+To demonstrate ERROR logs, start the app with fault injection enabled, e.g. 20% of `/convert` requests fail:
+
+```bash
+FAULT_RATE=0.2 docker compose up -d
+```
+
 ## Run locally (without Docker)
 
 Requirements: Python 3.14.
@@ -73,4 +103,7 @@ tests/
 requirements.txt     Runtime dependencies (pinned)
 requirements-dev.txt Runtime + test dependencies
 pytest.ini           pytest configuration
+Dockerfile           Container image definition
+.dockerignore        Files excluded from the image build
+docker-compose.yml   Starts the app (and, later, the monitoring tools)
 ```

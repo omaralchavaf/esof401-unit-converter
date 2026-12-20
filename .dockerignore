@@ -1,0 +1,12 @@
+# Files that must NOT be sent to Docker when building the image.
+# Smaller build context = faster builds, and no secrets or junk inside the image.
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.git/
+.github/
+.env
+.DS_Store
+.vscode/
+tests/

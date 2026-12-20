@@ -1,0 +1,15 @@
+# Docker Compose: describes all the containers of the system and starts them together.
+# Start everything with:  docker compose up -d --build
+services:
+
+  # ---- Our application ----
+  app:
+    build: .                                # build the image from the Dockerfile in this folder
+    image: esof401-unit-converter:local     # name given to the locally built image
+    container_name: unit-converter
+    ports:
+      - "8000:8000"                         # host port 8000 -> container port 8000
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}         # read from the shell or .env file, default INFO
+      FAULT_RATE: ${FAULT_RATE:-0.0}        # fault injection is OFF unless set explicitly
+    restart: unless-stopped                 # restart automatically if it crashes
