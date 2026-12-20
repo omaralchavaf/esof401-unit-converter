@@ -1,0 +1,10 @@
+# Grafana data sources, created automatically at startup (no clicking needed).
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy                 # Grafana's server (not the browser) sends the queries
+    url: http://prometheus:9090   # Prometheus service name inside the Compose network
+    isDefault: true

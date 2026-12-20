@@ -1,0 +1,10 @@
+# Tells Grafana to load every dashboard JSON file from a folder at startup.
+apiVersion: 1
+
+providers:
+  - name: esof401-dashboards
+    folder: ESOF401
+    type: file
+    disableDeletion: false
+    options:
+      path: /var/lib/grafana/dashboards

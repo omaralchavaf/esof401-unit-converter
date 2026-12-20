@@ -1,0 +1,23 @@
+# Prometheus configuration: WHAT to scrape and HOW OFTEN.
+global:
+  scrape_interval: 15s       # collect metrics from every target every 15 seconds
+  evaluation_interval: 15s   # evaluate the alert rules every 15 seconds
+
+# Alert rules (see alert_rules.yml)
+rule_files:
+  - /etc/prometheus/alert_rules.yml
+
+scrape_configs:
+  # Our application. "app" is the service name in docker-compose.yml:
+  # inside the Compose network, containers reach each other by service name.
+  - job_name: unit-converter
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["app:8000"]
+        labels:
+          service: unit-converter
+
+  # Prometheus also monitors itself.
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

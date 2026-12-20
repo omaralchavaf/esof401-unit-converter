@@ -13,3 +13,40 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}         # read from the shell or .env file, default INFO
       FAULT_RATE: ${FAULT_RATE:-0.0}        # fault injection is OFF unless set explicitly
     restart: unless-stopped                 # restart automatically if it crashes
+
+  # ---- Prometheus: collects and stores the metrics ----
+  prometheus:
+    image: prom/prometheus:v3.16.0          # pinned version for reproducibility
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus:/etc/prometheus:ro     # our prometheus.yml and alert_rules.yml (read-only)
+      - prometheus-data:/prometheus         # keep the time-series data between restarts
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  # ---- Grafana: dashboards on top of Prometheus ----
+  grafana:
+    image: grafana/grafana:13.4.0           # pinned version for reproducibility
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}  # set it in .env, never in Git
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro    # data sources + dashboard loader
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro    # our dashboard JSON
+      - grafana-data:/var/lib/grafana                          # Grafana's own database
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+# Named volumes: Docker-managed storage that survives "docker compose down"
+# (delete them with "docker compose down -v").
+volumes:
+  prometheus-data:
+  grafana-data:

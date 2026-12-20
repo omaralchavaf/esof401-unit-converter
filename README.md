@@ -54,12 +54,30 @@ cd esof401-unit-converter
 docker compose up -d --build
 ```
 
+Optional: set your own Grafana password first (otherwise it is `admin`):
+
+```bash
+cp .env.example .env              # then edit GRAFANA_ADMIN_PASSWORD in .env
+```
+
 Check that it is running:
 
 ```bash
-docker compose ps                 # STATUS should become "healthy"
+docker compose ps                 # app STATUS should become "healthy"
 curl http://localhost:8000/health
 docker compose logs -f app        # follow the JSON logs (Ctrl+C to stop following)
+```
+
+| Service | URL |
+|---|---|
+| Unit Converter API | <http://localhost:8000/docs> |
+| Prometheus | <http://localhost:9090> (targets: Status → Target health, alerts: Alerts) |
+| Grafana | <http://localhost:3000> (user `admin`, password from `.env` or `admin`) → Dashboards → ESOF401 |
+
+Generate traffic (normal requests and some 4xx errors) so the dashboard shows data:
+
+```bash
+./scripts/generate_traffic.sh 120
 ```
 
 Stop everything:
@@ -73,6 +91,18 @@ To demonstrate ERROR logs, start the app with fault injection enabled, e.g. 20% 
 ```bash
 FAULT_RATE=0.2 docker compose up -d
 ```
+
+## Monitoring (Prometheus + Grafana)
+
+- The app exposes metrics at `GET /metrics` (Prometheus text format):
+  - `http_requests_total{method, path, status}` — request counter
+  - `http_request_duration_seconds` — request duration histogram (for p50/p95/p99)
+  - `conversions_total{category, outcome}` — successful, rejected and failed conversions
+  - `unit_converter_app_info{version, owner}` — application information
+- `prometheus/prometheus.yml` scrapes `app:8000/metrics` every 15 seconds.
+- `prometheus/alert_rules.yml` defines two alerts: `HighErrorRate` (more than 5% 5xx for 1 minute) and `UnitConverterDown`.
+- Grafana is provisioned from files: the Prometheus data source and the dashboard
+  **"Unit Converter API — Omar Alchavaf (ESOF401)"** (`grafana/dashboards/unit-converter.json`) load automatically.
 
 ## CI/CD pipeline (GitHub Actions)
 
@@ -134,6 +164,10 @@ requirements-dev.txt Runtime + test dependencies
 pytest.ini           pytest configuration
 Dockerfile           Container image definition
 .dockerignore        Files excluded from the image build
-docker-compose.yml   Starts the app (and, later, the monitoring tools)
+docker-compose.yml   Starts the app, Prometheus and Grafana together
+.env.example         Example environment variables (copy to .env)
+prometheus/          prometheus.yml (scrape config) and alert_rules.yml
+grafana/             Provisioned data source and dashboard JSON
+scripts/generate_traffic.sh  Sends normal and invalid requests for the demo
 .github/workflows/ci.yml  GitHub Actions pipeline
 ```

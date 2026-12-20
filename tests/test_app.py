@@ -71,3 +71,12 @@ def test_fault_injection_returns_clean_500(monkeypatch):
     response = client.get("/convert", params={"category": "length", "value": 5, "from": "km", "to": "mi"})
     assert response.status_code == 500
     assert response.json() == {"detail": "internal server error"}
+
+
+def test_metrics_endpoint_exposes_prometheus_metrics():
+    client.get("/health")  # make sure at least one request was counted
+    response = client.get("/metrics")
+    assert response.status_code == 200
+    assert "http_requests_total" in response.text
+    assert "http_request_duration_seconds_bucket" in response.text
+    assert 'owner="Omar Alchavaf"' in response.text

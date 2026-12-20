@@ -3,7 +3,8 @@ import random
 import time
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, Info, generate_latest
 
 from app.converter import ConversionError, convert, list_units
 from app.logging_config import OWNER, SERVICE_NAME, setup_logging
@@ -17,6 +18,30 @@ FAULT_RATE = float(os.getenv("FAULT_RATE", "0.0"))
 
 logger = setup_logging(os.getenv("LOG_LEVEL", "INFO"))
 
+# ---------------- Prometheus metrics ----------------
+# Counter: a number that only goes up (Prometheus calculates rates from it).
+REQUEST_COUNT = Counter(
+    "http_requests_total",
+    "Total number of HTTP requests",
+    ["method", "path", "status"],
+)
+# Histogram: counts requests into duration "buckets", so we can calculate percentiles (p50, p95).
+REQUEST_DURATION = Histogram(
+    "http_request_duration_seconds",
+    "HTTP request duration in seconds",
+    ["method", "path"],
+    buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0),
+)
+# Business metric: how many conversions succeeded, were rejected or failed, per category.
+CONVERSIONS = Counter(
+    "conversions_total",
+    "Unit conversions by category and outcome",
+    ["category", "outcome"],
+)
+# Static information about the running app (also puts the owner's name into Prometheus).
+APP_INFO = Info("unit_converter_app", "Information about the running application")
+APP_INFO.info({"version": APP_VERSION, "owner": OWNER, "fault_rate": str(FAULT_RATE)})
+
 app = FastAPI(
     title="Unit Converter API",
     version=APP_VERSION,
@@ -26,7 +51,11 @@ app = FastAPI(
 
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
-    """Runs around every request: measures its duration and logs it."""
+    """Runs around every request: measures its duration, records metrics and logs it."""
+    # Prometheus calls /metrics every few seconds: do not log or measure those calls.
+    if request.url.path == "/metrics":
+        return await call_next(request)
+
     start = time.perf_counter()
     try:
         response = await call_next(request)
@@ -43,7 +72,15 @@ async def log_requests(request: Request, call_next):
             },
         )
         response = JSONResponse(status_code=500, content={"detail": "internal server error"})
-    duration_ms = round((time.perf_counter() - start) * 1000, 2)
+    duration = time.perf_counter() - start
+    duration_ms = round(duration * 1000, 2)
+
+    # Use the route template (e.g. "/convert"), not the raw URL, so unknown URLs
+    # cannot create thousands of different metric series.
+    route = request.scope.get("route")
+    path_label = route.path if route is not None else "unmatched"
+    REQUEST_COUNT.labels(request.method, path_label, str(response.status_code)).inc()
+    REQUEST_DURATION.labels(request.method, path_label).observe(duration)
 
     # The log level depends on the result: 5xx = ERROR, 4xx = WARNING, else INFO.
     if response.status_code >= 500:
@@ -79,6 +116,12 @@ def health():
     }
 
 
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    """Exposes all metrics in the Prometheus text format. Prometheus scrapes this URL."""
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
 @app.get("/units")
 def units():
     """Lists every supported category and unit."""
@@ -96,15 +139,18 @@ def convert_endpoint(
     details = {"category": category, "value": value, "from": from_unit, "to": to_unit}
 
     if random.random() < FAULT_RATE:
+        CONVERSIONS.labels(category.lower(), "error").inc()
         raise RuntimeError("simulated internal failure (fault injection)")
 
     try:
         result = convert(category, value, from_unit, to_unit)
     except ConversionError as exc:
+        CONVERSIONS.labels(category.lower(), "rejected").inc()
         logger.warning("conversion rejected", extra={"extra_fields": {**details, "reason": str(exc)}})
         raise HTTPException(status_code=400, detail=str(exc))
 
     result = round(result, 6)
+    CONVERSIONS.labels(category.lower(), "success").inc()
     logger.info("conversion succeeded", extra={"extra_fields": {**details, "result": result}})
     return {**details, "result": result}
 
