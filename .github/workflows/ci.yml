@@ -1,0 +1,152 @@
+# GitHub Actions CI/CD pipeline: build -> test -> package -> smoke test.
+# It runs automatically on every push and pull request to main,
+# and can also be started by hand from the Actions tab (workflow_dispatch).
+name: CI/CD pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: by default the jobs may only READ the repository.
+# The package job asks for extra rights below.
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.14"                       # same Python as the laptop and the Dockerfile
+  IMAGE_NAME: ghcr.io/${{ github.repository }}  # ghcr.io/omaralchavaf/esof401-unit-converter
+
+jobs:
+
+  # ---------------- Stage 1: BUILD ----------------
+  build:
+    name: 1 - Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip                                  # reuse downloaded packages between runs
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Compile all Python files (syntax check)
+        run: python -m compileall -q app tests
+
+      - name: Check that the application loads
+        run: python -c "from app.main import app; print('Loaded:', app.title, app.version)"
+
+  # ---------------- Stage 2: TEST ----------------
+  test:
+    name: 2 - Test
+    needs: build                     # runs only if the build stage succeeded
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Run automated tests
+        run: python -m pytest -v
+
+  # ---------------- Stage 3: PACKAGE ----------------
+  package:
+    name: 3 - Package (Docker image)
+    needs: test                      # no image is built if any test fails
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write                # allows pushing the image to GitHub Container Registry
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+
+      - name: Set up QEMU (emulation, to also build for arm64 / Apple Silicon)
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx (multi-platform builder)
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}   # temporary token created by GitHub for this run
+
+      - name: Generate image tags and labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=sha,format=long
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build the image (and push it, except for pull requests)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ---------------- Stage 4: SMOKE TEST ----------------
+  # Proves that the PUBLISHED image really starts and answers requests.
+  smoke-test:
+    name: 4 - Smoke test (run the published image)
+    needs: package
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Start a container from the image built in this run
+        run: docker run -d --name app -p 8000:8000 "${IMAGE_NAME}:sha-${GITHUB_SHA}"
+
+      - name: Wait for /health to answer
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health; then
+              echo; echo "Health check passed after ${i} second(s)"; exit 0
+            fi
+            sleep 1
+          done
+          echo "The application did not become healthy"; exit 1
+
+      - name: Call a real endpoint
+        run: curl -fsS "http://localhost:8000/convert?category=length&value=5&from=km&to=mi"
+
+      - name: Show the container logs
+        if: always()
+        run: docker logs app

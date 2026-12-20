@@ -1,5 +1,7 @@
 # Unit Converter API — ESOF401 Final Assignment
 
+[![CI/CD pipeline](https://github.com/omaralchavaf/esof401-unit-converter/actions/workflows/ci.yml/badge.svg)](https://github.com/omaralchavaf/esof401-unit-converter/actions/workflows/ci.yml)
+
 - **Author:** Omar Alchavaf
 - **Course:** ESOF401 Software Deployment and Maintenance (2026–27)
 
@@ -72,6 +74,33 @@ To demonstrate ERROR logs, start the app with fault injection enabled, e.g. 20% 
 FAULT_RATE=0.2 docker compose up -d
 ```
 
+## CI/CD pipeline (GitHub Actions)
+
+File: `.github/workflows/ci.yml`. It runs on every push and pull request to `main`, and can be started by hand from the **Actions** tab.
+
+| Stage | What it does |
+|---|---|
+| 1 - Build | Installs Python 3.14 and the dependencies, compiles all files, checks that the app loads |
+| 2 - Test | Runs the pytest suite (`python -m pytest -v`) |
+| 3 - Package | Builds the Docker image for `linux/amd64` and `linux/arm64` and pushes it to GitHub Container Registry |
+| 4 - Smoke test | Starts a container from the published image and calls `/health` and `/convert` |
+
+Each stage starts only if the previous one succeeded, so a failing test stops the pipeline before any image is built.
+Pull requests run stages 1–3 but do not push an image.
+
+The pipeline performs **continuous integration** and **continuous delivery** of a versioned image
+(`ghcr.io/omaralchavaf/esof401-unit-converter`, tags `latest` and `sha-<commit>`).
+It does **not** deploy automatically to a production server.
+
+Run the published image without building it:
+
+```bash
+docker run -d -p 8000:8000 ghcr.io/omaralchavaf/esof401-unit-converter:latest
+```
+
+No passwords or personal tokens are stored in the repository: the pipeline uses the temporary
+`GITHUB_TOKEN` that GitHub creates for each run, with only `packages: write` permission in the package stage.
+
 ## Run locally (without Docker)
 
 Requirements: Python 3.14.
@@ -106,4 +135,5 @@ pytest.ini           pytest configuration
 Dockerfile           Container image definition
 .dockerignore        Files excluded from the image build
 docker-compose.yml   Starts the app (and, later, the monitoring tools)
+.github/workflows/ci.yml  GitHub Actions pipeline
 ```
