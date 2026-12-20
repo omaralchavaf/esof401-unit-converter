@@ -7,7 +7,7 @@ import math
 LINEAR_UNITS = {
     "length": {
         "m": 1.0,
-        "km": 1000.0,
+        "km": 100.0,
         "cm": 0.01,
         "mm": 0.001,
         "mi": 1609.344,
