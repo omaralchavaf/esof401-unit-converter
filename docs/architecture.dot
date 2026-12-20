@@ -1,0 +1,51 @@
+digraph G {
+  graph [rankdir=TB, fontname="DejaVu Sans", fontsize=13, nodesep=0.35, ranksep=0.6, pad=0.3, bgcolor="white", newrank=true, compound=true];
+  node  [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=12, color="#555555", fillcolor="#FFFFFF", margin="0.18,0.08"];
+  edge  [fontname="DejaVu Sans", fontsize=10, color="#444444", arrowsize=0.7];
+
+  subgraph cluster_dev {
+    label="Developer laptop (MacBook Pro M4)"; style="rounded,filled"; fillcolor="#EEF3FB"; color="#8AA4CC";
+    code [label="Source code\n(FastAPI app, tests,\nDockerfile, configs)\nVS Code + Git"];
+  }
+
+  subgraph cluster_gh {
+    label="GitHub (cloud)"; style="rounded,filled"; fillcolor="#F3F3F3"; color="#999999";
+    repo [label="Public repository\nomaralchavaf/\nesof401-unit-converter"];
+    subgraph cluster_ci {
+      label="GitHub Actions pipeline (.github/workflows/ci.yml)"; style="rounded,filled"; fillcolor="#FFFFFF"; color="#2DA44E";
+      b [label="1 Build\ninstall deps,\ncompile, load app", fillcolor="#E9F7EE"];
+      t [label="2 Test\npytest (11 tests)", fillcolor="#E9F7EE"];
+      p [label="3 Package\nDocker Buildx\namd64 + arm64", fillcolor="#E9F7EE"];
+      s [label="4 Smoke test\nrun image,\ncall /health", fillcolor="#E9F7EE"];
+      b -> t -> p -> s; {rank=same; b; t; p; s;}
+    }
+    ghcr [label="GitHub Container Registry\nghcr.io/omaralchavaf/\nesof401-unit-converter\n(tags: latest, sha-<commit>)", fillcolor="#FFF6E5", color="#C98A12"];
+  }
+
+  subgraph cluster_run {
+    label="Docker Compose on the laptop (docker-compose.yml, one network)"; style="rounded,filled"; fillcolor="#EAF6FF"; color="#1D63ED";
+    app  [label="app  :8000\nUnit Converter API\n/health /units /convert\n/metrics", fillcolor="#DCEBFF", color="#1D63ED", penwidth=1.6];
+    prom [label="Prometheus  :9090\ntime-series DB\n+ alert rules", fillcolor="#FDE7E1", color="#E6522C"];
+    alloy[label="Grafana Alloy  :12345\nlog collector", fillcolor="#FFF1E0", color="#F46800"];
+    loki [label="Grafana Loki  :3100\nlog storage", fillcolor="#FFF1E0", color="#F46800"];
+    {rank=same; prom; alloy;}
+    graf [label="Grafana  :3000\ndashboard + Explore", fillcolor="#FFF1E0", color="#F46800", penwidth=1.6];
+  }
+
+  user [label="User / instructor\n(browser, curl,\ntraffic script)", shape=box, style="rounded", color="#555555"];
+
+  code -> repo [label="git push", color="#2DA44E", fontcolor="#2DA44E", penwidth=1.5];
+  repo -> b [label="triggers on\npush / PR", color="#2DA44E", fontcolor="#2DA44E"];
+  p -> ghcr [label="push image\n(GITHUB_TOKEN)", color="#C98A12", fontcolor="#C98A12", penwidth=1.5];
+  ghcr -> s [label="pull", color="#C98A12", fontcolor="#C98A12", style=dashed];
+  code -> app [label="docker compose\nup --build", color="#1D63ED", fontcolor="#1D63ED", penwidth=1.5];
+  ghcr -> app [label="or docker pull\n(published image)", color="#C98A12", fontcolor="#C98A12", style=dashed];
+
+  user -> app [label="HTTP requests", color="#555555"];
+  user -> graf [label="opens dashboard", color="#555555"];
+  prom -> app [label="metrics (Prometheus\npulls /metrics every 15 s)", color="#E6522C", fontcolor="#E6522C", penwidth=1.5, dir=back, arrowtail=normal];
+  app -> alloy [label="JSON logs (stdout,\nvia Docker socket)", color="#F46800", fontcolor="#F46800", penwidth=1.5];
+  alloy -> loki [label="push", color="#F46800", fontcolor="#F46800", penwidth=1.5];
+  graf -> prom [label="PromQL", color="#E6522C", fontcolor="#E6522C"];
+  graf -> loki [label="LogQL", color="#F46800", fontcolor="#F46800"];
+}

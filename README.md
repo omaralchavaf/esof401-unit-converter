@@ -9,6 +9,12 @@ A small FastAPI web service that converts length, mass and temperature units.
 It is packaged with **Docker**, built, tested and packaged by a **GitHub Actions** pipeline,
 and observed with **Prometheus + Grafana** (metrics) and **Grafana Loki + Alloy** (logs).
 
+## Architecture
+
+![Architecture diagram](docs/architecture.png)
+
+Source: `docs/architecture.dot` (Graphviz).
+
 ## Endpoints
 
 | Method | Path | Purpose |
