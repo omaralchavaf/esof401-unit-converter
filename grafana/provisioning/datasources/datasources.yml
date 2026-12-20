@@ -8,3 +8,9 @@ datasources:
     access: proxy                 # Grafana's server (not the browser) sends the queries
     url: http://prometheus:9090   # Prometheus service name inside the Compose network
     isDefault: true
+
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100         # Loki service name inside the Compose network

@@ -7,10 +7,7 @@
 
 A small FastAPI web service that converts length, mass and temperature units.
 It is packaged with **Docker**, built, tested and packaged by a **GitHub Actions** pipeline,
-and observed with **Prometheus + Grafana** (metrics) and **Grafana Loki** (logs).
-
-> This README is completed step by step during the project.
-> Sections for Docker, CI/CD and monitoring are added as each tool is configured.
+and observed with **Prometheus + Grafana** (metrics) and **Grafana Loki + Alloy** (logs).
 
 ## Endpoints
 
@@ -73,6 +70,8 @@ docker compose logs -f app        # follow the JSON logs (Ctrl+C to stop followi
 | Unit Converter API | <http://localhost:8000/docs> |
 | Prometheus | <http://localhost:9090> (targets: Status → Target health, alerts: Alerts) |
 | Grafana | <http://localhost:3000> (user `admin`, password from `.env` or `admin`) → Dashboards → ESOF401 |
+| Loki (API only) | <http://localhost:3100/ready> |
+| Alloy (pipeline UI) | <http://localhost:12345> |
 
 Generate traffic (normal requests and some 4xx errors) so the dashboard shows data:
 
@@ -103,6 +102,25 @@ FAULT_RATE=0.2 docker compose up -d
 - `prometheus/alert_rules.yml` defines two alerts: `HighErrorRate` (more than 5% 5xx for 1 minute) and `UnitConverterDown`.
 - Grafana is provisioned from files: the Prometheus data source and the dashboard
   **"Unit Converter API — Omar Alchavaf (ESOF401)"** (`grafana/dashboards/unit-converter.json`) load automatically.
+
+## Logging (Grafana Loki + Grafana Alloy) — 4th tool
+
+- The app writes one JSON object per log line to standard output.
+- **Grafana Alloy** (`alloy/config.alloy`) discovers the `app` container through the Docker socket,
+  reads its logs, parses the JSON, turns the `level` field into a label and pushes the logs to Loki.
+  (Alloy replaces Promtail, which reached end of life in March 2026.)
+- **Loki** (`loki/loki-config.yaml`) stores the logs on a Docker volume.
+- In Grafana → **Explore** → data source **Loki**, example queries:
+
+```logql
+{service="app"}                                   # all application logs
+{service="app", level="ERROR"}                    # filter by log level
+{service="app"} |= "conversion rejected"          # search for text
+{service="app"} | json | status >= 400            # parse JSON and filter by a field
+sum by (level) (count_over_time({service="app"}[1m]))   # log volume per level
+```
+
+The dashboard also contains a "Log lines by level" panel and a "WARNING and ERROR logs" panel.
 
 ## CI/CD pipeline (GitHub Actions)
 
@@ -164,10 +182,12 @@ requirements-dev.txt Runtime + test dependencies
 pytest.ini           pytest configuration
 Dockerfile           Container image definition
 .dockerignore        Files excluded from the image build
-docker-compose.yml   Starts the app, Prometheus and Grafana together
+docker-compose.yml   Starts the app, Prometheus, Grafana, Loki and Alloy together
 .env.example         Example environment variables (copy to .env)
 prometheus/          prometheus.yml (scrape config) and alert_rules.yml
-grafana/             Provisioned data source and dashboard JSON
+grafana/             Provisioned data sources (Prometheus, Loki) and dashboard JSON
+loki/                loki-config.yaml (log storage)
+alloy/               config.alloy (log collection pipeline)
 scripts/generate_traffic.sh  Sends normal and invalid requests for the demo
 .github/workflows/ci.yml  GitHub Actions pipeline
 ```

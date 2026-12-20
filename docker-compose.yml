@@ -27,7 +27,7 @@ services:
       - app
     restart: unless-stopped
 
-  # ---- Grafana: dashboards on top of Prometheus ----
+  # ---- Grafana: dashboards on top of Prometheus and Loki ----
   grafana:
     image: grafana/grafana:13.4.0           # pinned version for reproducibility
     container_name: grafana
@@ -43,6 +43,37 @@ services:
       - grafana-data:/var/lib/grafana                          # Grafana's own database
     depends_on:
       - prometheus
+      - loki
+    restart: unless-stopped
+
+  # ---- Loki: stores the application logs (bonus 4th tool, logging phase) ----
+  loki:
+    image: grafana/loki:3.7.10              # pinned version for reproducibility
+    container_name: loki
+    ports:
+      - "3100:3100"
+    command: ["-config.file=/etc/loki/loki-config.yaml"]
+    volumes:
+      - ./loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - loki-data:/loki                     # keep stored logs between restarts
+    restart: unless-stopped
+
+  # ---- Alloy: collects the app container's logs and pushes them to Loki ----
+  alloy:
+    image: grafana/alloy:v1.22.0            # pinned version (replaces the retired Promtail)
+    container_name: alloy
+    ports:
+      - "12345:12345"                       # Alloy's own web UI (pipeline debugging)
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro   # lets Alloy discover containers and read their logs
+    depends_on:
+      - loki
     restart: unless-stopped
 
 # Named volumes: Docker-managed storage that survives "docker compose down"
@@ -50,3 +81,4 @@ services:
 volumes:
   prometheus-data:
   grafana-data:
+  loki-data:

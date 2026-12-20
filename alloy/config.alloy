@@ -1,0 +1,64 @@
+// Grafana Alloy configuration: collect the app container's logs and send them to Loki.
+// Pipeline: discover container -> read its stdout -> parse JSON -> add "level" label -> push to Loki.
+
+// 1. Ask Docker (through its socket) which containers exist.
+//    The filter keeps only the container of the Compose service "app".
+discovery.docker "app" {
+  host = "unix:///var/run/docker.sock"
+
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.service=app"]
+  }
+}
+
+// 2. Turn Docker's metadata into readable Loki labels.
+discovery.relabel "app" {
+  targets = []
+
+  // container name, e.g. "unit-converter" (Docker reports it as "/unit-converter")
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  // Compose service name: "app"
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+// 3. Read the logs (stdout/stderr) of the discovered container.
+loki.source.docker "app" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.app.targets
+  relabel_rules = discovery.relabel.app.rules
+  forward_to    = [loki.process.json_logs.receiver]
+}
+
+// 4. Our app writes one JSON object per line. Extract the "level" field
+//    (INFO / WARNING / ERROR) and turn it into a Loki label, so logs can be filtered by level.
+loki.process "json_logs" {
+  stage.json {
+    expressions = {
+      level = "level",
+    }
+  }
+
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+
+  forward_to = [loki.write.local_loki.receiver]
+}
+
+// 5. Send the logs to Loki (service name "loki" inside the Compose network).
+loki.write "local_loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
